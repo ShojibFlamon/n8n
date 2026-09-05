@@ -1,5 +1,5 @@
 #!/bin/bash
-
+# Can be work if image with latest tag
 echo "Pulling Update Images"
 docker compose pull
 

@@ -1,27 +1,31 @@
 services:
   db:
-    image: postgres:14
+    image: ${POSTGRES_IMAGE}
     restart: always
+    container_name: postgres-db
     environment:
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    #      - ./init-multiple-postgresql-databases.sh:/docker-entrypoint-initdb.d/init-multiple-postgresql-databases.sh
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U n8n"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   n8n:
-    image: docker.n8n.io/n8nio/n8n
+    image: docker.n8n.io/n8nio/n8n:2.33.4
     restart: always
+    container_name: n8n-prod
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "5678:5678"   # Expose only if not behind reverse proxy
+      - "${N8N_PORT}:5678"   # Expose only if not behind reverse proxy
     environment:
       # Database
       - DB_TYPE=postgresdb
@@ -33,19 +37,17 @@ services:
       # Security / Production
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
       - NODE_ENV=production
-      - N8N_SECURE_COOKIE=true
+      - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE}
 
-      # ⚠️ Disable SSL/TLS certificate verification (use ONLY for testing self-signed certs; not secure for production)
+      # Disable SSL/TLS certificate verification (use ONLY for testing self-signed certs; not secure for production)
       - NODE_TLS_REJECT_UNAUTHORIZED=0
 
       # Host & URL config
       - N8N_HOST=${SUBDOMAIN}.${DOMAIN_NAME}
       - N8N_PORT=5678
-      - N8N_PROTOCOL=https
-      - WEBHOOK_URL=https://${SUBDOMAIN}.${DOMAIN_NAME}/
-
-      # Features
-      - N8N_RUNNERS_ENABLED=true
+      - N8N_PROTOCOL=${N8N_PROTOCOL}
+      - N8N_WEBHOOK_URL=${N8N_PROTOCOL}://${SUBDOMAIN}.${DOMAIN_NAME}/
+      - N8N_RESTRICT_FILE_ACCESS_TO=${N8N_RESTRICT_FILE_ACCESS_TO}
 
       # Timezone
       - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
@@ -53,8 +55,49 @@ services:
 
     volumes:
       - n8n_data:/home/node/.n8n
-      - ./local-files:/files
+      - ./local-files:/files:ro
+
+  n8nrnd:
+    image: docker.n8n.io/n8nio/n8n:2.33.4
+    restart: always
+    container_name: n8n-rnd
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${N8N_RND_PORT}:5678"   # Expose only if not behind reverse proxy
+    environment:
+      # Database
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=db
+      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB_RND}
+      - DB_POSTGRESDB_USER=${POSTGRES_USER_RND}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD_RND}
+
+      # Security / Production
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - NODE_ENV=production
+      - N8N_SECURE_COOKIE=${N8N_RND_SECURE_COOKIE}
+
+      # ⚠️ Disable SSL/TLS certificate verification (use ONLY for testing self-signed certs; not secure for production)
+      - NODE_TLS_REJECT_UNAUTHORIZED=0
+
+      # Host & URL config
+      - N8N_HOST=${SUBDOMAIN_RND}.${DOMAIN_NAME}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_RND_PROTOCOL}
+      - N8N_WEBHOOK_URL=${N8N_RND_PROTOCOL}://${SUBDOMAIN_RND}.${DOMAIN_NAME}/
+      - N8N_RESTRICT_FILE_ACCESS_TO=${N8N_RESTRICT_FILE_ACCESS_TO}
+
+      # Timezone
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
+      - TZ=${GENERIC_TIMEZONE}
+
+    volumes:
+      - n8n_rnd_data:/home/node/.n8n
+      - ./local-rnd-files:/files:ro
 
 volumes:
   n8n_data:
+  n8n_rnd_data:
   postgres_data:
